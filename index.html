@@ -78,7 +78,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 
 <script>
 "use strict";
-const VERSAO="v3 (12/11 23:20)";
+const VERSAO="v4 (08/12 roteiro do quintal)";
 /* ===================== Protocolo Huepar S120 (BLE) ===================== */
 const SVC = 0xae30;                 // 0000ae30-0000-1000-8000-00805f9b34fb
 const CH_TX = 0xae01;               // write-without-response
@@ -145,6 +145,55 @@ const MODELOS = {
   janela: ['Largura','Altura','Peitoril','Distância do canto'],
   outro:  ['Medida 1'],
 };
+// Roteiro numerado do quintal: mesma numeração do plano de medição combinado com o Claude
+const ROTEIRO_QUINTAL = [
+  '1 · Muro da frente, canto a canto',
+  '2 · Muro lateral (carros), canto a canto',
+  '3 · Muro do fundo: muro lateral → muro do vizinho (pelo nicho)',
+  '4a · Muro do vizinho: muro da frente → janelinha do banheiro',
+  '4b · Faixa do banheiro por fora: janelinha → muro do fundo',
+  '5 · Casa, parede lateral: canto da frente → início da área coberta',
+  '6 · Área coberta: fundo da casa → pilares',
+  '7 · Casa: largura na parede da frente',
+  '8 · Área coberta: largura, pilar a pilar',
+  '9 · Dente no fundo da casa: quanto avança',
+  '10 · Dente no fundo da casa: largura',
+  '11 · Frente da casa → muro da frente (lado dos carros)',
+  '12 · Frente da casa → muro da frente (lado do corredor)',
+  '13 · Lateral da casa → muro lateral (ponta da frente)',
+  '14 · Lateral da casa → muro lateral (meio)',
+  '15 · Lateral da casa → muro lateral (início da coberta)',
+  '16 · Corredor: casa → muro do vizinho (frente)',
+  '17 · Corredor: casa → muro do vizinho (fundo)',
+  '18 · Alpendre: quanto sai da casa',
+  '19 · Alpendre: largura, pilar a pilar',
+  '20 · Portão: largura',
+  '21 · Esquina → começo do portão',
+  '22 · Porta de pedestre: largura',
+  '23 · Fim do portão → começo da porta',
+  '24 · Pilares da área coberta → beirada da varanda',
+  '25 · Varanda funda (pula-pula): muro do fundo → beirada',
+  '26 · Varanda funda: muro lateral → pilar do dente',
+  '27 · Varanda rasa (bancada): muro do fundo → beirada',
+  '28 · Faixa do banheiro: largura por fora',
+  '29 · Nicho da máquina: muro do fundo → parede do banheiro',
+  '30 · Altura do muro',
+  '31 · Casa: piso → beiral',
+  '32 · Área coberta: piso → viga',
+  '33 · Varanda: piso → telhado',
+  '34 · Degrau do pátio → varanda',
+];
+function abrirRoteiroQuintal(){
+  let q=S.nos.find(n=>n.roteiro==='quintal');
+  if(!q){
+    const lote=S.nos.find(n=>!n.pai)||S.nos[0];
+    q=novoNo('area','Quintal (roteiro)',lote.id); q.roteiro='quintal';
+    q.obs='Roteiro numerado. Medida que não der para fazer: pule (toque na linha seguinte). Pontos fixos (árvore, caixa d\'água, ralos, padrão de luz) entram com "+ Medida".';
+    q.medidas=ROTEIRO_QUINTAL.map(r=>({id:uid(), rotulo:r, valor:null}));
+    S.nos.push(q);
+  }
+  S.atual=q.id; S.alvo=null; render(); window.scrollTo(0,0);
+}
 const TIPOS = {lote:'Lote', area:'Área / Bloco', comodo:'Cômodo', porta:'Porta', janela:'Janela', outro:'Elemento'};
 const FILHOS = {lote:['area','outro'], area:['comodo','outro'], comodo:['porta','janela','outro'], porta:[], janela:[], outro:['outro']};
 
@@ -208,6 +257,7 @@ function render(){
     </div>
     <div class="row" style="margin-top:8px">
       ${FILHOS[n.tipo].map(t=>`<button class="btn sm p" data-novo="${t}">+ ${TIPOS[t]}</button>`).join('')}
+      ${n.tipo==='lote'?`<button class="btn sm p" data-acao="roteiro">${S.nos.some(x=>x.roteiro==='quintal')?'Abrir':'+'} Roteiro do quintal</button>`:''}
     </div>
   </div>`:''}
   ${n.pai?`<div class="row"><button class="btn sm" data-ir="${n.pai}">‹ Voltar</button></div>`:''}
@@ -225,6 +275,7 @@ $('#app').addEventListener('click', e=>{
   if(el.dataset.novo){ return dlgNovo(el.dataset.novo); }
   const a=el.dataset.acao;
   if(a==='editar') return dlgEditar(n);
+  if(a==='roteiro') return abrirRoteiroQuintal();
   if(a==='addMedida'){ const r=prompt('Nome da medida (ex.: Parede da pia, Viga, Largura do corredor):'); if(r){ const m={id:uid(),rotulo:r.trim(),valor:null}; n.medidas.push(m); S.alvo=m.id; render(); } return; }
   if(a==='manual'){ const m=n.medidas.find(x=>x.id===S.alvo); if(!m) return toast('Escolha a medida primeiro'); const v=prompt(`Valor de "${m.rotulo}" em metros (ex.: 3,45):`); if(v) aplicarLeitura(parseFloat(v.replace(',','.')),'manual'); return; }
 });
