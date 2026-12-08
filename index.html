@@ -67,7 +67,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 <main id="app"></main>
 
 <div class="foot"><div class="in">
-  <div class="leit"><small id="leitInfo">Última leitura · v4</small><b id="leitVal">—</b></div>
+  <div class="leit"><small id="leitInfo">Última leitura · v5</small><b id="leitVal">—</b></div>
   <button class="big" id="medirBtn">Medir</button>
 </div></div>
 
@@ -78,7 +78,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 
 <script>
 "use strict";
-const VERSAO="v4 (08/12 roteiro do quintal)";
+const VERSAO="v5 (08/12 números no lote)";
 /* ===================== Protocolo Huepar S120 (BLE) ===================== */
 const SVC = 0xae30;                 // 0000ae30-0000-1000-8000-00805f9b34fb
 const CH_TX = 0xae01;               // write-without-response
@@ -138,7 +138,7 @@ function parsePacote(b){
 const KEY='trena-planta-v1';
 const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3);
 const MODELOS = {
-  lote:   ['Frente (rua)','Fundo','Lateral esquerda','Lateral direita','Diagonal 1','Diagonal 2','Largura da calçada'],
+  lote:   ['Frente (rua) - 1','Fundo - 3','Lateral esquerda (carros) - 2','Lateral direita (vizinho) - 4','Diagonal 1','Diagonal 2','Largura da calçada'],
   area:   ['Comprimento externo','Largura externa','Recuo frente','Recuo fundo','Recuo lateral esq.','Recuo lateral dir.'],
   comodo: ['Comprimento','Largura','Diagonal 1','Diagonal 2','Pé-direito'],
   porta:  ['Largura','Altura','Distância do canto'],
@@ -206,7 +206,19 @@ function estadoInicial(){
   return {versao:1, projeto:'Levantamento da casa', nos:[lote], atual:lote.id, alvo:null, config:{}};
 }
 let S;
-function carregar(){ try{ S=JSON.parse(localStorage.getItem(KEY)); }catch(e){ S=null; } if(!S||!S.nos) S=estadoInicial(); }
+// Números do plano de medição nas linhas do Lote (renomeia também o que já estava salvo no aparelho)
+const NUM_LOTE = {'Frente (rua)':'Frente (rua) - 1','Fundo':'Fundo - 3','Lateral esquerda':'Lateral esquerda (carros) - 2','Lateral direita':'Lateral direita (vizinho) - 4'};
+function migrar(){ S.nos.filter(n=>n.tipo==='lote').forEach(n=>n.medidas.forEach(m=>{ if(NUM_LOTE[m.rotulo]) m.rotulo=NUM_LOTE[m.rotulo]; })); }
+// Mesma medida no Lote e no roteiro do quintal (1, 2 e 3): o valor medido em um lado aparece no outro
+function sincronizar(){
+  const lote=S.nos.find(n=>n.tipo==='lote'), q=S.nos.find(n=>n.roteiro==='quintal'); if(!lote||!q) return;
+  ['1','2','3'].forEach(k=>{
+    const a=lote.medidas.find(m=>m.rotulo.endsWith(' - '+k)), b=q.medidas.find(m=>m.rotulo.startsWith(k+' ·')); if(!a||!b) return;
+    const copia=(de,para)=>{ ['valor','ts','origem','raw'].forEach(c=>{ if(de[c]!==undefined) para[c]=de[c]; }); };
+    if(a.valor!=null && b.valor==null) copia(a,b); else if(b.valor!=null && a.valor==null) copia(b,a);
+  });
+}
+function carregar(){ try{ S=JSON.parse(localStorage.getItem(KEY)); }catch(e){ S=null; } if(!S||!S.nos) S=estadoInicial(); migrar(); }
 function salvar(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Não consegui salvar no aparelho: '+e.message); } }
 const no = id => S.nos.find(n=>n.id===id);
 const filhos = id => S.nos.filter(n=>n.pai===id);
@@ -221,6 +233,7 @@ function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('s'); c
 function proximoAlvo(n){ const m=n.medidas.find(x=>x.valor==null); return m?m.id:null; }
 
 function render(){
+  sincronizar();
   const n=no(S.atual)||S.nos[0]; S.atual=n.id;
   if(!n.medidas.find(m=>m.id===S.alvo)) S.alvo=proximoAlvo(n);
   const cam=caminho(n.id);
