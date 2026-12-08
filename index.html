@@ -67,7 +67,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 <main id="app"></main>
 
 <div class="foot"><div class="in">
-  <div class="leit"><small id="leitInfo">Última leitura · v5</small><b id="leitVal">—</b></div>
+  <div class="leit"><small id="leitInfo">Última leitura · v6</small><b id="leitVal">—</b></div>
   <button class="big" id="medirBtn">Medir</button>
 </div></div>
 
@@ -78,7 +78,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 
 <script>
 "use strict";
-const VERSAO="v5 (08/12 números no lote)";
+const VERSAO="v6 (08/12 roteiro completo no lote)";
 /* ===================== Protocolo Huepar S120 (BLE) ===================== */
 const SVC = 0xae30;                 // 0000ae30-0000-1000-8000-00805f9b34fb
 const CH_TX = 0xae01;               // write-without-response
@@ -138,7 +138,6 @@ function parsePacote(b){
 const KEY='trena-planta-v1';
 const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3);
 const MODELOS = {
-  lote:   ['Frente (rua) - 1','Fundo - 3','Lateral esquerda (carros) - 2','Lateral direita (vizinho) - 4','Diagonal 1','Diagonal 2','Largura da calçada'],
   area:   ['Comprimento externo','Largura externa','Recuo frente','Recuo fundo','Recuo lateral esq.','Recuo lateral dir.'],
   comodo: ['Comprimento','Largura','Diagonal 1','Diagonal 2','Pé-direito'],
   porta:  ['Largura','Altura','Distância do canto'],
@@ -183,17 +182,7 @@ const ROTEIRO_QUINTAL = [
   '33 · Varanda: piso → telhado',
   '34 · Degrau do pátio → varanda',
 ];
-function abrirRoteiroQuintal(){
-  let q=S.nos.find(n=>n.roteiro==='quintal');
-  if(!q){
-    const lote=S.nos.find(n=>!n.pai)||S.nos[0];
-    q=novoNo('area','Quintal (roteiro)',lote.id); q.roteiro='quintal';
-    q.obs='Roteiro numerado. Medida que não der para fazer: pule (toque na linha seguinte). Pontos fixos (árvore, caixa d\'água, ralos, padrão de luz) entram com "+ Medida".';
-    q.medidas=ROTEIRO_QUINTAL.map(r=>({id:uid(), rotulo:r, valor:null}));
-    S.nos.push(q);
-  }
-  S.atual=q.id; S.alvo=null; render(); window.scrollTo(0,0);
-}
+MODELOS.lote = ROTEIRO_QUINTAL;
 const TIPOS = {lote:'Lote', area:'Área / Bloco', comodo:'Cômodo', porta:'Porta', janela:'Janela', outro:'Elemento'};
 const FILHOS = {lote:['area','outro'], area:['comodo','outro'], comodo:['porta','janela','outro'], porta:[], janela:[], outro:['outro']};
 
@@ -202,21 +191,29 @@ function novoNo(tipo,nome,pai){
     medidas: (MODELOS[tipo]||[]).map(r=>({id:uid(), rotulo:r, valor:null}))};
 }
 function estadoInicial(){
-  const lote=novoNo('lote','Lote',null);
+  const lote=novoNo('lote','Lote',null); lote.roteiro='quintal';
   return {versao:1, projeto:'Levantamento da casa', nos:[lote], atual:lote.id, alvo:null, config:{}};
 }
 let S;
-// Números do plano de medição nas linhas do Lote (renomeia também o que já estava salvo no aparelho)
-const NUM_LOTE = {'Frente (rua)':'Frente (rua) - 1','Fundo':'Fundo - 3','Lateral esquerda':'Lateral esquerda (carros) - 2','Lateral direita':'Lateral direita (vizinho) - 4'};
-function migrar(){ S.nos.filter(n=>n.tipo==='lote').forEach(n=>n.medidas.forEach(m=>{ if(NUM_LOTE[m.rotulo]) m.rotulo=NUM_LOTE[m.rotulo]; })); }
-// Mesma medida no Lote e no roteiro do quintal (1, 2 e 3): o valor medido em um lado aparece no outro
-function sincronizar(){
-  const lote=S.nos.find(n=>n.tipo==='lote'), q=S.nos.find(n=>n.roteiro==='quintal'); if(!lote||!q) return;
-  ['1','2','3'].forEach(k=>{
-    const a=lote.medidas.find(m=>m.rotulo.endsWith(' - '+k)), b=q.medidas.find(m=>m.rotulo.startsWith(k+' ·')); if(!a||!b) return;
-    const copia=(de,para)=>{ ['valor','ts','origem','raw'].forEach(c=>{ if(de[c]!==undefined) para[c]=de[c]; }); };
-    if(a.valor!=null && b.valor==null) copia(a,b); else if(b.valor!=null && a.valor==null) copia(b,a);
-  });
+// O Lote mostra o roteiro numerado completo (mesma numeração do desenho do plano de medição).
+// Migra o que já estava salvo no aparelho: aproveita valores já medidos, tira as linhas genéricas vazias
+// (diagonais, calçada) e junta a área "Quintal (roteiro)" das versões v4/v5 dentro do Lote. Nada medido é apagado.
+const GENERICAS = ['Frente (rua)','Fundo','Lateral esquerda','Lateral direita','Diagonal 1','Diagonal 2','Largura da calçada',
+  'Frente (rua) - 1','Fundo - 3','Lateral esquerda (carros) - 2','Lateral direita (vizinho) - 4'];
+const LEGADO = {'1':['Frente (rua)','Frente (rua) - 1'], '2':['Lateral esquerda','Lateral esquerda (carros) - 2'], '3':['Fundo','Fundo - 3']};
+function migrar(){
+  const lote=S.nos.find(n=>n.tipo==='lote'); if(!lote || lote.roteiro==='quintal') return;
+  const q=S.nos.find(n=>n.roteiro==='quintal' && n.id!==lote.id);
+  const usados=new Set(), campos=['valor','ts','origem','raw'];
+  const fonte=k=> (q && q.medidas.find(m=>m.valor!=null && m.rotulo.startsWith(k+' ·')))
+               || lote.medidas.find(m=>m.valor!=null && (LEGADO[k]||[]).includes(m.rotulo));
+  const novas=ROTEIRO_QUINTAL.map(r=>{ const m={id:uid(), rotulo:r, valor:null}, f=fonte(r.split(' ·')[0]);
+    if(f){ campos.forEach(c=>{ if(f[c]!==undefined) m[c]=f[c]; }); usados.add(f); } return m; });
+  const sobra=m=> !usados.has(m) && !ROTEIRO_QUINTAL.includes(m.rotulo) && (m.valor!=null || !GENERICAS.includes(m.rotulo));
+  const extras=[...lote.medidas, ...(q?q.medidas:[])].filter(sobra);
+  lote.medidas=[...novas, ...extras]; lote.roteiro='quintal';
+  if(q){ S.nos.forEach(n=>{ if(n.pai===q.id) n.pai=lote.id; }); S.nos=S.nos.filter(n=>n.id!==q.id); if(S.atual===q.id) S.atual=lote.id; }
+  S.alvo=null;
 }
 function carregar(){ try{ S=JSON.parse(localStorage.getItem(KEY)); }catch(e){ S=null; } if(!S||!S.nos) S=estadoInicial(); migrar(); }
 function salvar(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Não consegui salvar no aparelho: '+e.message); } }
@@ -233,7 +230,6 @@ function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('s'); c
 function proximoAlvo(n){ const m=n.medidas.find(x=>x.valor==null); return m?m.id:null; }
 
 function render(){
-  sincronizar();
   const n=no(S.atual)||S.nos[0]; S.atual=n.id;
   if(!n.medidas.find(m=>m.id===S.alvo)) S.alvo=proximoAlvo(n);
   const cam=caminho(n.id);
@@ -270,7 +266,6 @@ function render(){
     </div>
     <div class="row" style="margin-top:8px">
       ${FILHOS[n.tipo].map(t=>`<button class="btn sm p" data-novo="${t}">+ ${TIPOS[t]}</button>`).join('')}
-      ${n.tipo==='lote'?`<button class="btn sm p" data-acao="roteiro">${S.nos.some(x=>x.roteiro==='quintal')?'Abrir':'+'} Roteiro do quintal</button>`:''}
     </div>
   </div>`:''}
   ${n.pai?`<div class="row"><button class="btn sm" data-ir="${n.pai}">‹ Voltar</button></div>`:''}
@@ -288,7 +283,6 @@ $('#app').addEventListener('click', e=>{
   if(el.dataset.novo){ return dlgNovo(el.dataset.novo); }
   const a=el.dataset.acao;
   if(a==='editar') return dlgEditar(n);
-  if(a==='roteiro') return abrirRoteiroQuintal();
   if(a==='addMedida'){ const r=prompt('Nome da medida (ex.: Parede da pia, Viga, Largura do corredor):'); if(r){ const m={id:uid(),rotulo:r.trim(),valor:null}; n.medidas.push(m); S.alvo=m.id; render(); } return; }
   if(a==='manual'){ const m=n.medidas.find(x=>x.id===S.alvo); if(!m) return toast('Escolha a medida primeiro'); const v=prompt(`Valor de "${m.rotulo}" em metros (ex.: 3,45):`); if(v) aplicarLeitura(parseFloat(v.replace(',','.')),'manual'); return; }
 });
